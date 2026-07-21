@@ -1,0 +1,8 @@
+{
+  "python.defaultInterpreterPath": "C:\\Users\\shoaibsa\\AppData\\Local\\anaconda3\\envs\\cudadev\\python.exe",
+  "python.terminal.activateEnvironment": true,
+  "files.associations": {
+    "*.cuh": "cuda-cpp"
+  },
+  "editor.rulers": [88]
+}
