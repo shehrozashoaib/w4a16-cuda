@@ -20,6 +20,23 @@ from __future__ import annotations
 import os
 import warnings
 
+# ---------------------------------------------------------------------------
+# IMPORT ORDER IS LOAD-BEARING. Do not reorder these two imports.
+#
+# PyTorch bundles cuBLAS 12.8 in torch\lib; the nvidia-cublas-cu12 wheel that
+# CuPy uses ships 12.9. On Windows, LoadLibrary resolves by base name, so
+# whichever package loads cublas64_12.dll FIRST wins for the whole process --
+# and the loser then issues calls against a handle built by a version it does
+# not match. Symptom: torch matmuls fail with CUBLAS_STATUS_INVALID_VALUE, but
+# only when CuPy happened to be imported first.
+#
+# Importing torch here pins its cuBLAS as the process-wide one no matter what
+# order a script imports things in. Torch must win: it is the benchmark
+# baseline and has to be trustworthy. CuPy is used only for NVRTC compilation,
+# kernel launches and device memory, none of which touch cuBLAS.
+# ---------------------------------------------------------------------------
+import torch  # noqa: F401  (imported for its side effect on DLL load order)
+
 # CuPy warns that CUDA_PATH is unset. It is unset deliberately: there is no
 # system CUDA install, and the headers/libs come from pip wheels which CuPy's
 # pathfinder locates on its own. The warning is cosmetic and everything works,
