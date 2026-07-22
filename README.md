@@ -105,13 +105,52 @@ For `4096 x 11008`, batch 1, against a 0.264 ms baseline:
 Goal: **3.0-3.5x at batch 1**, with additional upside at batch 4-64 where the
 baseline is weaker.
 
+## Progression
+
+Batch 1, L2 flushed, median of 50 runs. Speedup is against cuBLAS FP16 on the
+same shape.
+
+| Shape (K x N) | Version | GB/s | % peak | vs cuBLAS |
+|---|---|---|---|---|
+| 4096 x 4096 | cuBLAS FP16 | 277.8 | 75.3% | 1.00x |
+| | v1 naive, 1 thread/row | 50.4 | 13.7% | 0.68x |
+| | **v2 warp/row + shuffle** | **202.8** | **55.0%** | **2.74x** |
+| 4096 x 11008 | cuBLAS FP16 | 344.1 | 93.3% | 1.00x |
+| | v1 naive, 1 thread/row | 85.8 | 23.3% | 0.94x |
+| | **v2 warp/row + shuffle** | **260.2** | **70.5%** | **2.84x** |
+| 11008 x 4096 | cuBLAS FP16 | 342.8 | 92.9% | 1.00x |
+| | v1 naive, 1 thread/row | 62.6 | 17.0% | 0.69x |
+| | **v2 warp/row + shuffle** | **246.5** | **66.8%** | **2.71x** |
+
+### v1 -> v2: why one change bought 4x
+
+v1 assigned one thread per output row, which produced only `N/256` blocks --
+16 for N=4096, on a GPU with 60 SMs. That is 4,096 threads against the 92,160
+this device holds resident: **4.4% occupancy**. A memory-bound kernel converts
+occupancy directly into bandwidth, because the only way to hide ~400 cycles of
+DRAM latency is to have other warps ready to issue loads meanwhile. With 16
+blocks there was nothing to switch to, so the SMs stalled and bandwidth
+collapsed to 13% of peak.
+
+Assigning one *warp* per row fixed two things at once:
+
+* **32x more threads.** Occupancy went from 4.4% to >100% of resident capacity.
+* **Coalescing, as a side effect.** Lane `l` reads word `l, l+32, l+64, ...`,
+  so a warp's 32 loads cover 32 consecutive uint32 = 128 bytes = exactly one
+  cache line in one transaction. v1's threads were `K/8` words apart and each
+  touched a separate line.
+
+The 32 partial sums combine with `__shfl_down_sync`, needing no shared memory
+and no barrier, since lanes in a warp are already in lockstep.
+
 ## Status
 
 - [x] Toolchain without admin rights
 - [x] Measured roofline
 - [x] Honest baseline, both cache regimes
-- [ ] Naive W4A16 GEMV kernel
-- [ ] Coalescing + vectorized loads
-- [ ] Warp-shuffle reduction
-- [ ] `cp.async` double buffering
+- [x] v1 naive W4A16 GEMV (correct, 0.68x -- deliberately slow)
+- [x] v2 warp-per-row + shuffle reduction (2.71-2.84x)
+- [ ] v3 vectorized loads + shared-memory activations
+- [ ] v4 `cp.async` double buffering
+- [ ] Batch 4-64 (cuBLAS is weakest there: ~76% of peak)
 - [ ] Packaged as an importable module
