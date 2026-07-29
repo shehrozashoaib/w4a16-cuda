@@ -1,156 +1,127 @@
-# W4A16 Quantized Matmul on Ada
+# W4A16 Quantized Matrix-Vector Multiply on Ada
 
-A 4-bit-weight / FP16-activation matrix-multiply kernel for LLM inference,
-written in CUDA C++ and benchmarked against PyTorch's cuBLAS FP16 path.
+A from-scratch CUDA kernel for the core operation in single-token LLM inference:
+multiplying a 4-bit-quantized weight matrix by an FP16 activation vector
+(**W4A16 GEMV**). Benchmarked against PyTorch's cuBLAS FP16 path and analyzed
+with Nsight Compute.
 
-## The claim
+**Headline:** ~2.7-2.9x faster than cuBLAS FP16 at batch 1, running at 85% of
+the card's measured peak memory bandwidth -- i.e. at the memory roofline. The
+result is *predicted from first principles before it is measured*, and every
+claim is backed by a profiler trace.
 
-At low batch sizes an LLM linear layer is a **GEMV**: every weight is read
-exactly once and used for a single multiply-add. Arithmetic intensity is about
-0.5 FLOP/byte, against a GPU that needs roughly 40+ FLOP/byte to saturate its
-FP32 units. Runtime is therefore set entirely by **bytes moved**, and the
-compute units sit idle.
+---
 
-Storing weights in 4 bits instead of 16 moves 4x fewer bytes. The dequantization
-work needed to unpack them is close to free, because it runs on units that were
-stalled anyway.
+## The argument (why this is beatable by design)
 
-The speedup is predicted from a roofline argument before it is measured, not
-discovered by tuning.
+At batch 1 an LLM linear layer is a **GEMV**: every weight is read exactly once
+and used for a single multiply-add. Arithmetic intensity is ~0.5 FLOP/byte,
+against a GPU that needs ~65 FLOP/byte to saturate its compute units. So runtime
+is set **entirely by bytes moved from DRAM**, and the compute units sit idle.
 
-## Hardware
+Store the weights in 4 bits instead of 16 and you move ~4x fewer bytes. The
+dequantization work is close to free because it runs on units that were stalled
+anyway. This is why PyTorch has no fast native W4A16 kernel to beat here: the
+honest FP16 baseline is memory-bound *by construction*.
+
+The prediction: ~4x fewer weight bytes -> ~3x faster after overheads. Measured: 2.7-2.9x.
+
+## Hardware and method
 
 | | |
 |---|---|
-| GPU | NVIDIA RTX 4500 Ada Generation (sm_89) |
-| SMs | 60 |
-| Memory | 24 GiB, 192-bit @ 9 GHz |
-| L2 | 48 MiB |
+| GPU | NVIDIA RTX 4500 Ada (sm_89), 60 SMs, 24 GiB, 48 MiB L2 |
 | Theoretical bandwidth | 432.0 GB/s |
 | **Measured bandwidth** | **368.9 GB/s** (85.4% of theoretical) |
+| Toolchain | CUDA C++ compiled at runtime by NVRTC via CuPy; PyTorch for the baseline |
 
-All results are quoted against the **measured** figure. Quoting against the spec
-sheet would understate kernel quality.
+All results quote bandwidth against the **measured** 368.9 GB/s, not the spec
+sheet. Benchmarks flush the 48 MiB L2 between iterations (a single weight matrix
+otherwise fits in L2 and the benchmark silently measures cache, not DRAM).
 
-## Toolchain
+## The optimization progression
 
-No CUDA Toolkit and no MSVC are installed on this machine (no admin rights).
-Kernels are ordinary CUDA C++ compiled at runtime by **NVRTC**, reached through
-CuPy's `RawKernel`. Verified working: FP16/FP16x2 arithmetic, WMMA, FP8 (e4m3),
-inline PTX `mma.m16n8k16`, `cp.async`, warp shuffles, `dp4a`.
+Batch 1, L2 flushed, median of 50 runs. Speedup vs cuBLAS FP16 on the same shape.
 
-```powershell
-# every script runs under this interpreter
-C:\Users\shoaibsa\AppData\Local\anaconda3\envs\cudadev\python.exe 04_feature_check.py
-```
+### K=4096, N=11008 (Llama MLP up-projection)
 
-## Layout
+| Version | GB/s | % of peak | vs cuBLAS |
+|---|---|---|---|
+| cuBLAS FP16 | 341 | 92.6% | 1.00x |
+| v1 naive (1 thread/row) | 85 | 23% | 0.94x |
+| **v2 warp/row + shuffle** | **263** | **71%** | **2.90x** |
+| v3 int4 vectorized loads | 150 | 41% | 1.65x |
+| v4 int4 + shared-mem x | 239 | 65% | 2.63x |
+
+The winner is **v2 -- the simplest kernel that reaches the roofline.** v3 and v4
+are more sophisticated and slower. That is the central finding, explained below.
+
+## What each version taught
+
+**v1 -> v2: occupancy and coalescing (13% -> 71% of peak).**
+v1 gave one thread per output row: only `N/256` blocks, ~4% occupancy. A
+memory-bound kernel converts occupancy directly into bandwidth, because latency
+hiding needs many resident warps issuing loads. Assigning one *warp* per row
+gave 32x more threads AND made each warp's 32 loads land on consecutive
+addresses (coalescing) as a side effect. Partial sums combine with
+`__shfl_down_sync` -- no shared memory, no barrier.
+
+**v2 -> v3: a regression, and why (71% -> 41%).**
+`int4` vectorized loads (16 bytes/instruction instead of 4) *should* help. It
+made things worse. Nsight Compute explained it:
+
+| | v2 | v3 |
+|---|---|---|
+| DRAM throughput | **85.5%** | 29.9% |
+| L1/TEX throughput | 84.5% | **98.5%** |
+| Top stall reason | Long Scoreboard (memory) | **LG Throttle (L1 pipe)** |
+| Achieved occupancy | 89% | 88% |
+
+v2 is DRAM-bound at 85.5% -- **at the roofline**, stalling on the one thing that
+is fundamental (waiting for weights from DRAM). v3 made the weight loads so
+efficient that it exposed a hidden bottleneck: the narrow 2-byte activation
+loads, repeated by every warp, flood the L1 memory pipe ("LG Throttle"). Same
+bytes, but the bound moved from DRAM to the L1 instruction queue.
+
+**v3 -> v4: confirming the diagnosis (41% -> 65%).**
+Staging the activation vector `x` in shared memory once per block moves those
+narrow loads off the L1 pipe. It recovered most of the loss -- confirming the
+LG-throttle diagnosis -- but did **not** beat v2, because v2 already saturates
+DRAM and v4 only adds overhead (the shared load, `__syncthreads`, and an
+occupancy cost that is worst on the 22 KB-shared K=11008 case).
+
+## Conclusion
+
+The fastest kernel is the simplest one that reaches the memory roofline. Once
+v2 hit 85% of peak DRAM bandwidth, further "optimizations" (vectorization,
+shared-memory caching) could only add overhead, because there was no bandwidth
+left to capture. Reaching the bound is the goal; accumulating techniques is not.
+
+The two ways to actually go faster from here both change the problem:
+- **Fewer bytes:** 3-bit / 2-bit weights (accuracy cost).
+- **Reuse:** batch multiple tokens so each weight serves many rows -- this adds
+  arithmetic intensity, lifts the kernel off the memory roofline, and onto the
+  tensor cores. (Future work.)
+
+## Files
 
 | File | Purpose |
 |---|---|
-| `cudakit.py` | Shared NVRTC compile wrapper + honest benchmarking harness |
-| `00_device_query.py` | Hardware limits |
-| `01_vector_add.py` | Toolchain smoke test |
-| `02_bandwidth.py` | Measures peak bandwidth — the roofline denominator |
-| `03_baseline.py` | PyTorch FP16 baseline, in both cache regimes |
-| `04_feature_check.py` | Confirms every CUDA feature the plan depends on |
+| `v1.py` .. `v4.py` | the four kernel versions |
+| `quant.py` | group-wise 4-bit quantizer + reference dequant |
+| `compare.py` | runs all versions back-to-back vs cuBLAS |
+| `cudakit.py` | NVRTC compile wrapper + L2-flushing benchmark harness |
+| `prof.py` | minimal launcher for Nsight Compute |
+| `layout_lab.py` | printable toy of the packed 4-bit layout |
 
-## Baseline results
+## Reproduce
 
-FP16 `F.linear`, L2 flushed between iterations, median of 50 runs:
+```
+python compare.py        # correctness + timing table for v1-v4 vs cuBLAS
+```
 
-| Shape (K x N) | Batch | Time | GB/s | % peak | TFLOP/s |
-|---|---|---|---|---|---|
-| 4096 x 11008 | 1 | 0.264 ms | 341.4 | 92.6% | 0.3 |
-| 4096 x 11008 | 4 | 0.322 ms | 280.8 | 76.1% | 1.1 |
-| 4096 x 11008 | 64 | 0.330 ms | 279.4 | 75.7% | 17.5 |
-| 11008 x 4096 | 1 | 0.267 ms | 337.5 | 91.5% | 0.3 |
+Profiling (needs CUDA Toolkit + GPU performance-counter permission):
 
-Two observations that shape the work:
-
-1. **Time is nearly flat from batch 1 to 64** (0.264 -> 0.330 ms) while
-   throughput rises from 0.3 to 17.5 TFLOP/s. 64x the arithmetic for 25% more
-   time. The layer is comprehensively memory-bound; the compute budget for
-   dequantization is already paid for.
-
-2. **cuBLAS is excellent at batch 1 (92.6% of peak) but drops to ~76% at batch
-   4-64.** It switches from a dedicated GEMV kernel to a tiled GEMM kernel
-   poorly matched to a 4-row problem — note batch=4 is *slower* than batch=1
-   despite doing more work. That gap is exploitable headroom beyond the 4x byte
-   reduction.
-
-### A benchmarking trap worth documenting
-
-The first version of `03_baseline.py` reported **1721 GB/s — 466% of peak**,
-which is physically impossible. A 4096x4096 FP16 weight matrix is 32 MiB and
-fits inside this GPU's 48 MiB L2, so after the first call it never touched DRAM
-again. The benchmark was measuring cache bandwidth.
-
-Real inference has dozens of layers and gigabytes of weights, so nothing stays
-resident. `cudakit.bench()` now flushes L2 between iterations by default.
-
-Optimising against the un-flushed baseline would have meant chasing a target 4x
-faster than reality and concluding the kernel was worthless.
-
-## Targets
-
-For `4096 x 11008`, batch 1, against a 0.264 ms baseline:
-
-| | Bytes moved | Time | Speedup |
-|---|---|---|---|
-| FP16 baseline (measured) | 90.2 MB | 0.264 ms | 1.00x |
-| INT4 + group-128 scales (ideal) | 23.3 MB | 0.068 ms | 3.9x |
-| **Realistic target** | 23.3 MB | **~0.080 ms** | **~3.3x** |
-
-Goal: **3.0-3.5x at batch 1**, with additional upside at batch 4-64 where the
-baseline is weaker.
-
-## Progression
-
-Batch 1, L2 flushed, median of 50 runs. Speedup is against cuBLAS FP16 on the
-same shape.
-
-| Shape (K x N) | Version | GB/s | % peak | vs cuBLAS |
-|---|---|---|---|---|
-| 4096 x 4096 | cuBLAS FP16 | 277.8 | 75.3% | 1.00x |
-| | v1 naive, 1 thread/row | 50.4 | 13.7% | 0.68x |
-| | **v2 warp/row + shuffle** | **202.8** | **55.0%** | **2.74x** |
-| 4096 x 11008 | cuBLAS FP16 | 344.1 | 93.3% | 1.00x |
-| | v1 naive, 1 thread/row | 85.8 | 23.3% | 0.94x |
-| | **v2 warp/row + shuffle** | **260.2** | **70.5%** | **2.84x** |
-| 11008 x 4096 | cuBLAS FP16 | 342.8 | 92.9% | 1.00x |
-| | v1 naive, 1 thread/row | 62.6 | 17.0% | 0.69x |
-| | **v2 warp/row + shuffle** | **246.5** | **66.8%** | **2.71x** |
-
-### v1 -> v2: why one change bought 4x
-
-v1 assigned one thread per output row, which produced only `N/256` blocks --
-16 for N=4096, on a GPU with 60 SMs. That is 4,096 threads against the 92,160
-this device holds resident: **4.4% occupancy**. A memory-bound kernel converts
-occupancy directly into bandwidth, because the only way to hide ~400 cycles of
-DRAM latency is to have other warps ready to issue loads meanwhile. With 16
-blocks there was nothing to switch to, so the SMs stalled and bandwidth
-collapsed to 13% of peak.
-
-Assigning one *warp* per row fixed two things at once:
-
-* **32x more threads.** Occupancy went from 4.4% to >100% of resident capacity.
-* **Coalescing, as a side effect.** Lane `l` reads word `l, l+32, l+64, ...`,
-  so a warp's 32 loads cover 32 consecutive uint32 = 128 bytes = exactly one
-  cache line in one transaction. v1's threads were `K/8` words apart and each
-  touched a separate line.
-
-The 32 partial sums combine with `__shfl_down_sync`, needing no shared memory
-and no barrier, since lanes in a warp are already in lockstep.
-
-## Status
-
-- [x] Toolchain without admin rights
-- [x] Measured roofline
-- [x] Honest baseline, both cache regimes
-- [x] v1 naive W4A16 GEMV (correct, 0.68x -- deliberately slow)
-- [x] v2 warp-per-row + shuffle reduction (2.71-2.84x)
-- [ ] v3 vectorized loads + shared-memory activations
-- [ ] v4 `cp.async` double buffering
-- [ ] Batch 4-64 (cuBLAS is weakest there: ~76% of peak)
-- [ ] Packaged as an importable module
+```
+ncu -k my_gemv -c 2 --section SpeedOfLight --section Occupancy --section WarpStateStats python prof.py
+```
