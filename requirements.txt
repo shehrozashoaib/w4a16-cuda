@@ -1,0 +1,30 @@
+# Python 3.12. Install into a fresh conda/venv.
+#
+# torch is a CUDA 12.8 build and needs its own index:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+# then the rest from PyPI:
+#   pip install -r requirements.txt
+#
+# No system CUDA Toolkit or MSVC is required to RUN the kernels -- they are
+# compiled at runtime by NVRTC, which ships inside the nvidia-*-cu12 wheels
+# below. The CUDA Toolkit is only needed for Nsight Compute profiling.
+
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+
+cupy-cuda12x==14.1.1
+numpy==2.5.1
+
+# CUDA libraries as pip wheels (NVRTC lives in cuda-nvrtc; crt/ headers in cuda-nvcc)
+nvidia-cuda-runtime-cu12==12.9.79
+nvidia-cuda-nvrtc-cu12==12.9.86
+nvidia-cuda-nvcc-cu12==12.9.86
+nvidia-cublas-cu12==12.9.2.10
+nvidia-curand-cu12==10.3.10.19
+nvidia-cusparse-cu12==12.5.10.65
+nvidia-cusolver-cu12==11.7.5.82
+nvidia-nvjitlink-cu12==12.9.86
+nvidia-cufft-cu12==11.4.1.4
+
+matplotlib==3.11.1
+pytest==9.1.1
