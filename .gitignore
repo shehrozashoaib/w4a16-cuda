@@ -10,6 +10,10 @@ __pycache__/
 *.gguf
 
 .vscode/launch.json
+.tmp/
+external/
+hf_gpt2_tokenizer/
+py_direct_dir/
 
 # Profiler reports (*.ncu-rep) and benchmark outputs ARE tracked deliberately,
 # as evidence behind the writeup's claims.

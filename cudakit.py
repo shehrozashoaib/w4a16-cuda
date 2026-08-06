@@ -18,6 +18,9 @@ Import this instead of using cupy.RawKernel directly.
 from __future__ import annotations
 
 import os
+from pathlib import Path
+import tempfile
+import uuid
 import warnings
 
 # ---------------------------------------------------------------------------
@@ -36,6 +39,37 @@ import warnings
 # kernel launches and device memory, none of which touch cuBLAS.
 # ---------------------------------------------------------------------------
 import torch  # noqa: F401  (imported for its side effect on DLL load order)
+
+
+def _patch_tempfile_mkdtemp_on_windows() -> None:
+    """Avoid Windows ACLs that make tempfile-created dirs unreadable to Python.
+
+    Some Windows/conda combinations create `tempfile.mkdtemp()` directories that
+    immediately deny writes inside the directory. CuPy/NVRTC relies on
+    TemporaryDirectory during compilation, so route mkdtemp through normal
+    Path.mkdir, which preserves the parent directory's usable ACLs.
+    """
+    if os.name != "nt" or getattr(tempfile, "_cuda_accel_patch", False):
+        return
+
+    def mkdtemp(suffix=None, prefix=None, dir=None):  # noqa: A002 - stdlib API
+        suffix = "" if suffix is None else suffix
+        prefix = "tmp" if prefix is None else prefix
+        root = Path(tempfile.gettempdir() if dir is None else dir)
+        for _ in range(100):
+            path = root / f"{prefix}{uuid.uuid4().hex}{suffix}"
+            try:
+                path.mkdir()
+                return str(path)
+            except FileExistsError:
+                continue
+        raise FileExistsError("could not create a unique temporary directory")
+
+    tempfile.mkdtemp = mkdtemp
+    tempfile._cuda_accel_patch = True
+
+
+_patch_tempfile_mkdtemp_on_windows()
 
 # CuPy warns that CUDA_PATH is unset. It is unset deliberately: there is no
 # system CUDA install, and the headers/libs come from pip wheels which CuPy's
@@ -75,7 +109,14 @@ INCLUDE_DIRS = _discover_includes()
 # --use_fast_math is deliberately NOT on by default: it changes numerics, and
 # this project's whole credibility rests on matching the FP16 baseline. Opt in
 # per-kernel if you ever want it, and re-check accuracy when you do.
-BASE_OPTIONS: tuple[str, ...] = tuple(f"-I{d}" for d in INCLUDE_DIRS) + ("-std=c++17",)
+BASE_OPTIONS: tuple[str, ...] = tuple(f"-I{d}" for d in INCLUDE_DIRS) + (
+    "-std=c++17",
+    # Line-number metadata so Nsight Compute can attribute stalls to source lines
+    # (the GUI "Source" page). Performance-neutral: -lineinfo adds debug info
+    # WITHOUT disabling optimization -- unlike -G (full debug), which cripples it.
+    # Never use -G for a kernel you intend to benchmark.
+    "--generate-line-info",
+)
 
 
 def compile_kernel(source: str, name: str, extra_options: tuple[str, ...] = ()) -> cp.RawKernel:
