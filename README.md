@@ -208,6 +208,16 @@ python warp_sched_calibrate.py
 python warp_sched_policy_report.py
 ```
 
+Native CUDA/C++ build:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File native\build_native.ps1
+build\native\bench_w4a16.exe --N=4096 --K=4096 --iters=10 --warmup=3
+```
+
+The native harness uses the same v1-v4 kernels as real `.cu` files and flushes
+L2 between timed iterations, matching the Python benchmark methodology.
+
 Profiling (needs CUDA Toolkit + GPU performance-counter permission):
 
 ```
