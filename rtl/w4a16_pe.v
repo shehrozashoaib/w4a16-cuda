@@ -126,15 +126,23 @@ module w4a16_pe #(
     reg signed [TREE_W-1:0] s3_sum;
     reg                     s3_valid, s3_clear;
 
-    reg signed [TREE_W-1:0] tree_l1 [0:3];
-    reg signed [TREE_W-1:0] tree_l2 [0:1];
+    // Built with a generate block rather than a loop inside always @(*).
+    // Sharing the module-level loop variable `i` between a combinational block
+    // and the sequential blocks makes synthesis infer a dependency cycle --
+    // Yosys reported combinational loops through the ALU macrocells. Simulation
+    // does not catch this, because a simulator evaluates the block in order.
+    wire signed [TREE_W-1:0] tree_l1 [0:3];
+    wire signed [TREE_W-1:0] tree_l2 [0:1];
 
-    always @(*) begin
-        for (i = 0; i < 4; i = i + 1)
-            tree_l1[i] = s2_prod[2*i] + s2_prod[2*i+1];
-        for (i = 0; i < 2; i = i + 1)
-            tree_l2[i] = tree_l1[2*i] + tree_l1[2*i+1];
-    end
+    genvar gi;
+    generate
+        for (gi = 0; gi < 4; gi = gi + 1) begin : g_tree_l1
+            assign tree_l1[gi] = s2_prod[2*gi] + s2_prod[2*gi+1];
+        end
+        for (gi = 0; gi < 2; gi = gi + 1) begin : g_tree_l2
+            assign tree_l2[gi] = tree_l1[2*gi] + tree_l1[2*gi+1];
+        end
+    endgenerate
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin

@@ -1,0 +1,18 @@
+
+7. Printing statistics.
+
+=== w4a16_pe ===
+
+        +----------Local Count, excluding submodules.
+        | 
+     1010 wires
+     4429 wire bits
+     1010 public wires
+     4429 public wire bits
+        9 ports
+      201 port bits
+     2503 cells
+       32   SB_DFFER
+      367   SB_DFFR
+     2104   SB_LUT4
+

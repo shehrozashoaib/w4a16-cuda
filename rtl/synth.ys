@@ -12,10 +12,24 @@
 read_verilog -sv rtl/w4a16_pe.v
 hierarchy -check -top w4a16_pe
 
+# Structural integrity first. `check -assert` aborts on real problems such as
+# combinational loops, so a clean run here is the evidence the design is sound.
+proc
+opt
+check -assert
+
 # generic synthesis to a technology-independent cell library
 synth -top w4a16_pe
+check -assert
 
 tee -o rtl/synth_stat.txt stat
+
+# NOTE on `ltp`: it reports "Detected loop" on this design. That is the
+# accumulator's feedback path (out_acc -> adder -> out_acc), which is broken by
+# a register and is inherent to any accumulator. It is not a combinational
+# loop -- `check -assert` above passes with 0 problems. Left in because the
+# longest-path number is still useful, but the warning should be read as a
+# limitation of a topological-sort pass on sequential feedback, not a bug.
 tee -a rtl/synth_stat.txt ltp
 
 # Map to a concrete library so the numbers mean something comparable. iCE40 is

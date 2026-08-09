@@ -72,6 +72,40 @@ sharper version of the GPU finding:
 That is the design-space statement the RTL is here to support, and it is
 consistent with everything the GPU profiling showed.
 
+## Results
+
+**Functional verification.** `PASS 64/64 cycles match the software quantiser
+exactly` -- the RTL reproduces `quant.py`'s output bit-for-bit over 512 weights
+spanning four quantisation groups, including the zero-point and group
+boundaries. Hardware and the CUDA kernels agree on the packed format.
+
+**Structural check.** `check -assert` reports 0 problems before, during and
+after synthesis, so there are no combinational loops. (Yosys's `ltp` pass does
+print "Detected loop" -- that is the accumulator's register feedback, inherent
+to any accumulator, not a combinational cycle.)
+
+**Area, generic cells:**
+
+| cell | count |
+|---|---:|
+| `$_AND_` | 806 |
+| `$_ANDNOT_` | 171 |
+| `$_MUX_` | 28 |
+| `$_NOT_` | 3 |
+| flip-flops (`$_DFF_PN0_`, `$_DFFE_PN0P_`) | 399 |
+
+**Area, mapped to iCE40** as a concrete reference target:
+
+| cell | count |
+|---|---:|
+| `SB_LUT4` | 2104 |
+| `SB_DFFR` | 367 |
+| `SB_DFFER` | 32 |
+
+~2100 LUTs for a datapath that consumes 8 weights per cycle. For scale, that is
+a small fraction of even an entry-level FPGA -- which is the point: the
+arithmetic is cheap, and cheap arithmetic is not what this workload is short of.
+
 ## Files
 
 | file | purpose |

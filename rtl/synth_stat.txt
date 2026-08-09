@@ -1,0 +1,152 @@
+
+4. Printing statistics.
+
+=== w4a16_pe ===
+
+        +----------Local Count, excluding submodules.
+        | 
+     4505 wires
+     6110 wire bits
+       46 public wires
+      711 public wire bits
+        9 ports
+      201 port bits
+     5070 cells
+      171   $_ANDNOT_
+      806   $_AND_
+       32   $_DFFE_PN0P_
+      367   $_DFF_PN0_
+       28   $_MUX_
+     1858   $_NAND_
+       27   $_NOR_
+        3   $_NOT_
+       76   $_ORNOT_
+      149   $_OR_
+      294   $_XNOR_
+     1259   $_XOR_
+
+5. Executing LTP pass (find longest path).
+Warning: Detected loop at $abc$10131$new_n4237 in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [5] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [6] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [7] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [8] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [9] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [10] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [11] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [12] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [13] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [14] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [15] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [16] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [17] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [18] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [19] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [20] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [21] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [22] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [23] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [24] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [25] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [26] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [27] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [28] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [30] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [31] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [29] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [30] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [31] in w4a16_pe
+Warning: Detected loop at $abc$10131$new_n4237 in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [5] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [6] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [7] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [8] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [9] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [10] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [11] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [12] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [13] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [14] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [15] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [16] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [17] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [18] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [19] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [20] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [21] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [22] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [23] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [24] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [25] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [26] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [27] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [28] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [29] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [30] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [31] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.P [0] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [1] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [2] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [3] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [4] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [5] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [6] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [7] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [8] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [9] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [10] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [11] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [12] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [13] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [14] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [15] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [16] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [17] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [18] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [19] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [20] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [21] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [22] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [23] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [24] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [25] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [26] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [27] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [28] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [30] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [31] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [29] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [30] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [31] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.P [0] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [1] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [2] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [3] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [4] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [5] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [6] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [7] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [8] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [9] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [10] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [11] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [12] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [13] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [14] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [15] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [16] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [17] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [18] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [19] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [20] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [21] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [22] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [23] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [24] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [25] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [26] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [27] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [28] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [29] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [30] in w4a16_pe
+Warning: Detected loop at $auto$alumacc.cc:548:replace_alu$244.Y [31] in w4a16_pe
