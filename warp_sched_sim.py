@@ -177,7 +177,13 @@ class Arch:
     global_latency: int = 400
     l1_latency: int = 30
     shared_latency: int = 8
-    compute_latency: int = 4
+    # ALU ops issue one per cycle and pipeline. The dequant inner loop is fully
+    # unrolled (#pragma unroll over j), so successive weights are independent
+    # and there is ample ILP to cover the ~4-cycle ALU latency. Modelling each
+    # ALU op as latency 1 reflects throughput-limited, not latency-limited,
+    # arithmetic. The serial `acc +=` chain is the exception and is a small
+    # fraction of the op count.
+    compute_latency: int = 1
     shuffle_latency: int = 4
     barrier_latency: int = 80
     store_latency: int = 20
@@ -204,6 +210,18 @@ class KernelSpec:
     words_per_load: int         # 1 = scalar uint32, 4 = int4
     x_in_shared: bool
     sparse_residuals: int = 0   # v5 only
+    # ALU instructions per dequantised weight, counted from the CUDA source:
+    #   (packed >> 4j)     shift
+    #   & 0xF              and
+    #   float(q)           I2F
+    #   - z                sub
+    #   * s                mul
+    #   __half2float(x)    cvt
+    #   acc +=             fma
+    # An earlier version modelled this as a single COMPUTE, which starved warps
+    # of issuable work and made every kernel look far more stalled than Nsight
+    # measured.
+    alu_ops_per_weight: int = 7
 
 
 SPECS: dict[str, KernelSpec] = {
@@ -261,7 +279,8 @@ def program_for(spec: KernelSpec, k: int, group: int = 128) -> list[Inst]:
             prog.append(Inst(Kind.LOAD, meta, "zero"))
             for _ in range(8):
                 prog.append(Inst(Kind.LOAD, xa, "x broadcast"))
-                prog.append(Inst(Kind.COMPUTE))
+                for _ in range(spec.alu_ops_per_weight):
+                    prog.append(Inst(Kind.COMPUTE))
         prog.append(Inst(Kind.STORE))
         return prog
 
@@ -301,7 +320,8 @@ def program_for(spec: KernelSpec, k: int, group: int = 128) -> list[Inst]:
                     prog.append(Inst(Kind.LOAD_SHARED, MemAccess(2, 2, "shared")))
                 else:
                     prog.append(Inst(Kind.LOAD, xa, "x"))
-                prog.append(Inst(Kind.COMPUTE))
+                for _ in range(spec.alu_ops_per_weight):
+                    prog.append(Inst(Kind.COMPUTE))
 
     if spec.sparse_residuals:
         # Row-wise sparse FP16 sidecar: read index + value (contiguous), then a
@@ -329,6 +349,7 @@ def program_for(spec: KernelSpec, k: int, group: int = 128) -> list[Inst]:
 class Warp:
     wid: int
     program: list[Inst]
+    subpartition: int = 0       # a warp is bound to one SM sub-partition
     pc: int = 0
     ready_cycle: int = 0
     wait_reason: str = "ready"
@@ -354,7 +375,7 @@ class Stats:
     l1_sectors: int = 0
     l1_wavefronts: int = 0
     dram_sectors: int = 0
-    eligible_warp_sum: int = 0
+    eligible_warp_sum: float = 0.0
     stall: dict[str, int] = field(default_factory=dict)
 
     def bump(self, reason: str) -> None:
@@ -476,7 +497,7 @@ def simulate(kernel: str, policy: str, arch: Arch, k: int,
     next_wid = 0
     completed = 0
     while next_wid < total and len(warps) < n_resident:
-        warps.append(Warp(next_wid, program))
+        warps.append(Warp(next_wid, program, next_wid % arch.schedulers))
         next_wid += 1
 
     # Pipe occupancy: a load makes the pipe busy for ceil(sectors / rate)
@@ -495,7 +516,7 @@ def simulate(kernel: str, policy: str, arch: Arch, k: int,
                 alive.append(w)
         warps = alive
         while next_wid < total and len(warps) < n_resident:
-            warps.append(Warp(next_wid, program))
+            warps.append(Warp(next_wid, program, next_wid % arch.schedulers))
             next_wid += 1
 
         if completed >= total:
@@ -506,23 +527,23 @@ def simulate(kernel: str, policy: str, arch: Arch, k: int,
                            if w.ready_cycle > cycle and w.wait_reason == "long_scoreboard")
 
         issued_this_cycle: set[int] = set()
-        eligible_now = 0
+        eligible_total = 0
 
-        for _slot in range(arch.schedulers):
+        def can_issue(w: Warp) -> bool:
+            # Only the L1/LSU pipe blocks ISSUE -- that is what LG Throttle
+            # means. DRAM congestion does not stop a warp from issuing; it
+            # delays the data's return, which surfaces as Long Scoreboard.
+            i = w.next_inst()
+            return not (i.kind == Kind.LOAD and cycle < l1_free_at)
+
+        # Each sub-partition schedules only its OWN warps. Letting all four
+        # schedulers draw from all 48 warps overstates scheduling freedom.
+        for sp in range(arch.schedulers):
             ready = [w for w in warps
-                     if not w.done and w.wid not in issued_this_cycle
+                     if not w.done and w.subpartition == sp
                      and w.ready_cycle <= cycle]
-
-            def can_issue(w: Warp) -> bool:
-                # Only the L1/LSU pipe blocks ISSUE -- that is what LG Throttle
-                # means. DRAM congestion does not stop a warp from issuing; it
-                # delays the data's return, which surfaces as Long Scoreboard.
-                i = w.next_inst()
-                return not (i.kind == Kind.LOAD and cycle < l1_free_at)
-
             issuable = [w for w in ready if can_issue(w)]
-            if _slot == 0:
-                eligible_now = len(issuable)
+            eligible_total += len(issuable)
 
             chosen = choose_warp(policy, issuable, arch,
                                  cycle <= lg_pressure_until, long_waiting)
@@ -555,7 +576,9 @@ def simulate(kernel: str, policy: str, arch: Arch, k: int,
             issued_this_cycle.add(chosen.wid)
             stats.issued += 1
 
-        stats.eligible_warp_sum += eligible_now
+        # Per-SUB-PARTITION average, to match Nsight's
+        # smsp__warps_eligible.avg.per_cycle_active (an SMSP metric).
+        stats.eligible_warp_sum += eligible_total / arch.schedulers
 
         # Attribute this cycle's stalls, one per non-issuing resident warp.
         for w in warps:
