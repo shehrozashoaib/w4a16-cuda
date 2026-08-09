@@ -1,9 +1,14 @@
-# W4A16 Quantized Matrix-Vector Multiply on Ada
+# W4A16 Quantized GEMV + Warp Scheduling Simulator on Ada
 
 A from-scratch CUDA kernel for the core operation in single-token LLM inference:
 multiplying a 4-bit-quantized weight matrix by an FP16 activation vector
 (**W4A16 GEMV**). Benchmarked against PyTorch's cuBLAS FP16 path and analyzed
 with Nsight Compute.
+
+The project also includes a small Nsight-calibrated warp scheduling simulator
+for this workload. The simulator is not a cycle-accurate NVIDIA model; it is a
+controlled architecture experiment that reproduces the observed v2/v3/v4
+bottleneck ordering and then tests alternative warp scheduling policies.
 
 **Headline:** ~2.7-2.9x faster than cuBLAS FP16 at batch 1, running at 85% of
 the card's measured peak memory bandwidth -- i.e. at the memory roofline. The
@@ -56,6 +61,11 @@ Batch 1, L2 flushed, median of 50 runs. Speedup vs cuBLAS FP16 on the same shape
 The winner is **v2 -- the simplest kernel that reaches the roofline.** v3 and v4
 are more sophisticated and slower. That is the central finding, explained below.
 
+Current saved benchmark tables are under `results/`, for example:
+
+- `results/kernel_compare_20260806_115545.md`
+- `results/kernel_compare_20260806_115545.csv`
+
 ## What each version taught
 
 **v1 -> v2: occupancy and coalescing (13% -> 71% of peak).**
@@ -90,6 +100,77 @@ LG-throttle diagnosis -- but did **not** beat v2, because v2 already saturates
 DRAM and v4 only adds overhead (the shared load, `__syncthreads`, and an
 occupancy cost that is worst on the 22 KB-shared K=11008 case).
 
+## Warp scheduling simulator
+
+After profiling the CUDA kernels, the project adds a focused SM-level warp
+scheduling simulator:
+
+- `warp_sched_sim.py`: simplified warp scheduler and stall model.
+- `ncu_profile_summary.py`: extracts calibration metrics from saved `.ncu-rep`
+  files.
+- `warp_sched_calibrate.py`: finds simulator knobs that match Nsight trends.
+- `warp_sched_experiments.py`: runs scheduler policy sweeps.
+- `warp_sched_policy_report.py`: generates the compact policy comparison table.
+
+The simulator is calibrated against the saved `profile_full.ncu-rep` Nsight
+report. The calibration target is qualitative trend matching, not exact cycle
+reproduction:
+
+| Ratio | Nsight target | Simulator |
+|---|---:|---:|
+| v3 / v2 runtime | 2.763x | 2.812x |
+| v4 / v2 runtime | 1.088x | 1.031x |
+
+The calibrated bottleneck ordering also matches the profiler:
+
+- v3 is the LG-throttle-heavy slow case.
+- v4 removes most LG pressure and lands near v2.
+- v4 does not require an artificial occupancy collapse to explain its cost.
+
+Saved calibration outputs:
+
+- `results/ncu_profile_summary.md`
+- `results/warp_sched_calibration.md`
+
+## Scheduler policy result
+
+The simulator tests several policies:
+
+- `oldest_ready`
+- `l1_throttle_aware`
+- `scoreboard_aware`
+- `bottleneck_adaptive`
+
+The project contribution policy is `bottleneck_adaptive`:
+
+```text
+if eligible_warps <= low_eligible_threshold:
+    choose oldest_ready
+else:
+    if recent_lg_throttle and next_inst is LOAD_X:
+        add penalty
+    if many_warps_waiting_on_long_scoreboard and next_inst is LOAD_WEIGHT:
+        add penalty
+    choose lowest-penalty warp, oldest-ready tie-break
+```
+
+Calibrated simulator result:
+
+| Kernel | oldest_ready | bottleneck_adaptive | Speedup |
+|---|---:|---:|---:|
+| v2 | 12601 cycles | 8966 cycles | 1.405x |
+| v3 | 35436 cycles | 34903 cycles | 1.015x |
+| v4 | 12993 cycles | 12993 cycles | 1.000x |
+
+Interpretation: the adaptive policy helps memory-issue-pressure cases. It does
+not help v4 because v4's calibrated bottleneck is dependency/shared-memory cost,
+not warp selection.
+
+Saved policy output:
+
+- `results/warp_sched_policy_report.md`
+- `results/warp_sched_policy_report.csv`
+
 ## Conclusion
 
 The fastest kernel is the simplest one that reaches the memory roofline. Once
@@ -113,12 +194,29 @@ The two ways to actually go faster from here both change the problem:
 | `cudakit.py` | NVRTC compile wrapper + L2-flushing benchmark harness |
 | `prof.py` | minimal launcher for Nsight Compute |
 | `layout_lab.py` | printable toy of the packed 4-bit layout |
+| `warp_sched_sim.py` | calibrated warp scheduling simulator |
+| `warp_sched_calibrate.py` | matches simulator ratios/trends to Nsight |
+| `warp_sched_policy_report.py` | compact scheduler contribution table |
+| `WARP_SCHEDULER_SIM.md` | simulator design notes |
 
 ## Reproduce
 
 ```
 python compare.py        # correctness + timing table for v1-v4 vs cuBLAS
+python ncu_profile_summary.py
+python warp_sched_calibrate.py
+python warp_sched_policy_report.py
 ```
+
+Native CUDA/C++ build:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File native\build_native.ps1
+build\native\bench_w4a16.exe --N=4096 --K=4096 --iters=10 --warmup=3
+```
+
+The native harness uses the same v1-v4 kernels as real `.cu` files and flushes
+L2 between timed iterations, matching the Python benchmark methodology.
 
 Profiling (needs CUDA Toolkit + GPU performance-counter permission):
 
