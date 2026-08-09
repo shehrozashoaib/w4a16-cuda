@@ -136,14 +136,97 @@ _SHARED_X = r"""
 }
 """
 
-VARIANTS = {"global_x": _GLOBAL_X, "shared_x": _SHARED_X}
+_TILED = r"""
+    // K-tiled: stage only TILE_K activations at a time, so shared memory is
+    // TILE_K*SXS*2 bytes -- INDEPENDENT of K. That is the fix: shared_x needed
+    // K*B*2 bytes, which hit the 99 KB ceiling at B=16 and collapsed occupancy
+    // to one block per SM at B=8.
+    //
+    // SXS pads the batch stride by one half. Without it, lane l reads
+    // s_x[(8*l)*BATCH + b]; at BATCH=8 that is a 128-byte lane stride, which
+    // maps all 32 lanes onto the same shared-memory bank -- a 32-way conflict.
+    extern __shared__ __half s_x[];
+
+    const int lane            = threadIdx.x % WARP;
+    const int warp_id         = threadIdx.x / WARP;
+    const int warps_per_block = blockDim.x  / WARP;
+    const int n = blockIdx.x * warps_per_block + warp_id;
+
+    const int K8 = K / 8;
+    const int n_groups = K / G;
+
+    float acc[BATCH];
+    #pragma unroll
+    for (int b = 0; b < BATCH; ++b) acc[b] = 0.0f;
+
+    for (int kt = 0; kt < K; kt += TILE_K) {
+        // Every thread stages, including warps whose row is out of range --
+        // they must still reach the barriers below.
+        for (int t = threadIdx.x; t < TILE_K * BATCH; t += blockDim.x) {
+            int kk_local = t / BATCH;
+            int b        = t - kk_local * BATCH;
+            s_x[kk_local * SXS + b] = x[(size_t)(kt + kk_local) * BATCH + b];
+        }
+        __syncthreads();
+
+        if (n < N) {
+            const int w_begin = kt / 8;
+            const int w_end   = (kt + TILE_K) / 8;
+            for (int kk = w_begin + lane; kk < w_end; kk += WARP) {
+                unsigned int packed = qweight[n*K8 + kk];
+                int k0 = kk * 8;
+                int g  = k0 / G;
+                float s = __half2float(scales[n*n_groups + g]);
+                float z = __half2float(zeros [n*n_groups + g]);
+
+                #pragma unroll
+                for (int j = 0; j < 8; ++j) {
+                    int q = (packed >> (4*j)) & 0xF;
+                    float w = (static_cast<float>(q) - z) * s;
+                    const __half* xk = s_x + (size_t)(k0 + j - kt) * SXS;
+                    #pragma unroll
+                    for (int b = 0; b < BATCH; ++b)
+                        acc[b] += w * __half2float(xk[b]);
+                }
+            }
+        }
+        __syncthreads();   // before the next tile overwrites s_x
+    }
+
+    if (n < N) {
+        #pragma unroll
+        for (int b = 0; b < BATCH; ++b)
+            #pragma unroll
+            for (int off = WARP/2; off > 0; off >>= 1)
+                acc[b] += __shfl_down_sync(0xffffffff, acc[b], off);
+
+        if (lane == 0) {
+            #pragma unroll
+            for (int b = 0; b < BATCH; ++b)
+                y[(size_t)n * BATCH + b] = __float2half(acc[b]);
+        }
+    }
+}
+"""
+
+VARIANTS = {"global_x": _GLOBAL_X, "shared_x": _SHARED_X, "tiled": _TILED}
+
+DEFAULT_TILE_K = 512
 
 
-def source(variant: str, batch: int) -> str:
+def source(variant: str, batch: int, tile_k: int = DEFAULT_TILE_K) -> str:
     if variant not in VARIANTS:
         raise ValueError(f"unknown variant {variant!r}")
-    return f"#define BATCH {batch}\n" + _COMMON + VARIANTS[variant]
+    head = f"#define BATCH {batch}\n"
+    if variant == "tiled":
+        head += f"#define TILE_K {tile_k}\n#define SXS ({batch} + 1)\n"
+    return head + _COMMON + VARIANTS[variant]
 
 
-def shared_bytes(variant: str, k: int, batch: int) -> int:
-    return k * batch * 2 if variant == "shared_x" else 0
+def shared_bytes(variant: str, k: int, batch: int,
+                 tile_k: int = DEFAULT_TILE_K) -> int:
+    if variant == "shared_x":
+        return k * batch * 2
+    if variant == "tiled":
+        return tile_k * (batch + 1) * 2
+    return 0

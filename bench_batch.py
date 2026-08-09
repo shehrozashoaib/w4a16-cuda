@@ -26,7 +26,10 @@ ap.add_argument("--shape", default="4096x11008", help="KxN")
 ap.add_argument("--batches", default="1,2,4,8,16,32,64")
 ap.add_argument("--csv", default="results/batch_sweep.csv")
 ap.add_argument("--md", default="results/batch_sweep.md")
+ap.add_argument("--tile-k", type=int, default=512)
+ap.add_argument("--variants", default="global_x,shared_x,tiled")
 args = ap.parse_args()
+VARIANTS = args.variants.split(",")
 
 K, N = (int(v) for v in args.shape.lower().split("x"))
 BATCHES = [int(b) for b in args.batches.split(",")]
@@ -69,8 +72,8 @@ for B in BATCHES:
 
     d_x = cp.from_dlpack(x_kb.detach())
 
-    for variant in ("global_x", "shared_x"):
-        smem = batched.shared_bytes(variant, K, B)
+    for variant in VARIANTS:
+        smem = batched.shared_bytes(variant, K, B, args.tile_k)
         if smem > SMEM_CAP:
             print(f"{B:>4} {variant:<10} {'':>5} {smem/1024:>8.0f} "
                   f"{'skipped: exceeds 48 KB dynamic shared cap':>40}")
@@ -79,7 +82,8 @@ for B in BATCHES:
             continue
 
         try:
-            kern = cudakit.compile_kernel(batched.source(variant, B), "gemm_w4a16")
+            kern = cudakit.compile_kernel(
+                batched.source(variant, B, args.tile_k), "gemm_w4a16")
         except Exception as e:
             print(f"{B:>4} {variant:<10} COMPILE FAILED: {str(e)[:60]}")
             rows.append({"K": K, "N": N, "batch": B, "variant": variant,
