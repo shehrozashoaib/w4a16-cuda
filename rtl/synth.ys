@@ -1,0 +1,25 @@
+# synth.ys -- Yosys synthesis for area and critical-path estimates.
+#
+#   yosys rtl/synth.ys
+#
+# Reports generic cell counts and a longest-path estimate. These are
+# technology-independent numbers, not signed-off PPA: without a standard-cell
+# library or an FPGA place-and-route there is no real area in um^2 and no real
+# Fmax. Quoting them as such would be dishonest. What they DO support is a
+# relative statement -- how the datapath's cost scales with LANES, and how much
+# of it is the multiplier array versus everything else.
+
+read_verilog -sv rtl/w4a16_pe.v
+hierarchy -check -top w4a16_pe
+
+# generic synthesis to a technology-independent cell library
+synth -top w4a16_pe
+
+tee -o rtl/synth_stat.txt stat
+tee -a rtl/synth_stat.txt ltp
+
+# Map to a concrete library so the numbers mean something comparable. iCE40 is
+# used purely as a well-defined reference target that ships with Yosys; the
+# design is not intended for an iCE40 part.
+synth_ice40 -top w4a16_pe
+tee -o rtl/synth_ice40.txt stat
