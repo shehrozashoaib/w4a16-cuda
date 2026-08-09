@@ -235,18 +235,25 @@ SPECS: dict[str, KernelSpec] = {
 }
 
 
-def shared_bytes_per_block(spec: KernelSpec, k: int) -> int:
-    return k * 2 if spec.x_in_shared else 0
+def shared_bytes_per_block(spec: KernelSpec, k: int, batch: int = 1) -> int:
+    """Staged activations are [K, batch] halfs."""
+    return k * batch * 2 if spec.x_in_shared else 0
 
 
-def resident_warps(spec: KernelSpec, k: int, arch: Arch) -> int:
+def regs_for(spec: KernelSpec, batch: int) -> int:
+    """Batching needs one fp32 accumulator per batch element, held in
+    registers for the whole inner loop. Measured base + batch."""
+    return spec.regs_per_thread + max(0, batch - 1)
+
+
+def resident_warps(spec: KernelSpec, k: int, arch: Arch, batch: int = 1) -> int:
     """Occupancy from registers and shared memory. Derived, not fitted."""
     warps_per_block = spec.threads_per_block // LANES
 
-    reg_threads = arch.regs_per_sm // max(1, spec.regs_per_thread)
+    reg_threads = arch.regs_per_sm // max(1, regs_for(spec, batch))
     reg_warps = reg_threads // LANES
 
-    smem = shared_bytes_per_block(spec, k)
+    smem = shared_bytes_per_block(spec, k, batch)
     if smem > 0:
         blocks = arch.smem_per_sm // smem
         smem_warps = blocks * warps_per_block
@@ -256,9 +263,22 @@ def resident_warps(spec: KernelSpec, k: int, arch: Arch) -> int:
     return max(warps_per_block, min(arch.max_warps_per_sm, reg_warps, smem_warps))
 
 
-def program_for(spec: KernelSpec, k: int, group: int = 128) -> list[Inst]:
+def program_for(spec: KernelSpec, k: int, group: int = 128,
+                batch: int = 1) -> list[Inst]:
     """One warp's instruction stream, with access patterns derived from the
-    actual CUDA source's indexing."""
+    actual CUDA source's indexing.
+
+    batch > 1 models the thin-GEMM form: the warp computes `batch` outputs for
+    its row instead of one. Three things change and one does not:
+
+      * WEIGHT traffic is UNCHANGED -- each weight is fetched once and reused
+        across all `batch` activations. This is the entire premise of batching.
+      * ACTIVATION traffic scales with batch. With x stored [K, batch], the
+        batch values for a weight are contiguous, so one load fetches all of
+        them: 2*batch bytes per lane, lane stride scaled by batch.
+      * ALU work scales with batch (one FMA chain per batch element).
+      * Shared staging, if used, grows to K*batch halfs.
+    """
     k8 = k // 8                       # packed uint32 words per row
     n_groups = k // group             # quantisation groups per row
     prog: list[Inst] = []
@@ -272,14 +292,14 @@ def program_for(spec: KernelSpec, k: int, group: int = 128) -> list[Inst]:
         # warp-uniform, so they inherit the same row-strided pattern -> costly.
         w = MemAccess(4, k8 * 4, "dram")
         meta = MemAccess(2, n_groups * 2, "cache")
-        xa = MemAccess(2, 0, "cache")          # all lanes same address
+        xa = MemAccess(2 * batch, 0, "cache")   # all lanes same address
         for _ in range(k8):
             prog.append(Inst(Kind.LOAD, w, "weight word (row-strided)"))
             prog.append(Inst(Kind.LOAD, meta, "scale"))
             prog.append(Inst(Kind.LOAD, meta, "zero"))
             for _ in range(8):
                 prog.append(Inst(Kind.LOAD, xa, "x broadcast"))
-                for _ in range(spec.alu_ops_per_weight):
+                for _ in range(spec.alu_ops_per_weight * batch):
                     prog.append(Inst(Kind.COMPUTE))
         prog.append(Inst(Kind.STORE))
         return prog
@@ -296,16 +316,19 @@ def program_for(spec: KernelSpec, k: int, group: int = 128) -> list[Inst]:
 
     if spec.x_in_shared:
         # Staging prologue: thread t reads x[t], x[t+blockDim], ... Consecutive
-        # lanes read consecutive halfs -> 2 B stride. Length is DERIVED.
-        stage_iters = max(1, k // spec.threads_per_block)
+        # lanes read consecutive halfs -> 2 B stride. Length is DERIVED, and
+        # grows with batch because the staged tile is [K, batch].
+        stage_iters = max(1, k * batch // spec.threads_per_block)
         stage = MemAccess(2, 2, "cache")
         for _ in range(stage_iters):
             prog.append(Inst(Kind.LOAD, stage, "stage x -> shared"))
         prog.append(Inst(Kind.BARRIER, note="after shared staging"))
         xa = None
     else:
-        # x[k0+j] with k0 = (lane*words + w)*8 -> lane stride = words*8 halfs.
-        xa = MemAccess(2, 2 * 8 * words, "cache")
+        # x[(k0+j)*batch + b] with k0 = (lane*words + w)*8. The batch values for
+        # one weight are contiguous, so one load fetches 2*batch bytes; the lane
+        # stride scales by batch too.
+        xa = MemAccess(2 * batch, 2 * 8 * words * batch, "cache")
 
     for _ in range(iters):
         prog.append(Inst(Kind.LOAD, weight, "W4 weight load"))
@@ -317,10 +340,11 @@ def program_for(spec: KernelSpec, k: int, group: int = 128) -> list[Inst]:
             prog.append(Inst(Kind.LOAD, meta, "zero"))
             for _ in range(8):
                 if spec.x_in_shared:
-                    prog.append(Inst(Kind.LOAD_SHARED, MemAccess(2, 2, "shared")))
+                    prog.append(Inst(Kind.LOAD_SHARED,
+                                     MemAccess(2 * batch, 2, "shared")))
                 else:
                     prog.append(Inst(Kind.LOAD, xa, "x"))
-                for _ in range(spec.alu_ops_per_weight):
+                for _ in range(spec.alu_ops_per_weight * batch):
                     prog.append(Inst(Kind.COMPUTE))
 
     if spec.sparse_residuals:
