@@ -559,6 +559,35 @@ bytes per cycle — trivial.
 
 ---
 
+## 5b. Cross-check against an established simulator
+
+The scheduling conclusion above — that policy does not matter — came from a
+model written by the same person making the claim. So it was tested again on
+**Accel-Sim**, the trace-driven GPU simulator from the research groups that
+built GPGPU-Sim.
+
+Same workload, only the simulated scheduler changed:
+
+| scheduler | cycles | IPC |
+|---|---:|---:|
+| `lrr` (loose round-robin) | 9,479 | 420.6 |
+| `gto` (greedy-then-oldest) | 9,496 | 419.9 |
+| `rrr` | 10,019 | 397.9 |
+
+**The two mainstream policies differ by 0.18%.** Our own model said 1.5%. Two
+independently written simulators agree that warp scheduling policy does not
+matter for this workload — and ours, if anything, over-estimated the effect.
+
+One finding worth stating plainly: **Accel-Sim cannot decode Ada instructions
+at all.** Feeding it traces from this machine's real hardware gives
+`unsupported binary version: 89`; its newest supported architecture is Ampere.
+The workaround is to compile for Ampere instead, which means these particular
+simulations are of a *modelled* Ampere GPU, not this Ada card. That limitation
+is also the empirical reason a separate model calibrated on real Ada hardware
+was worth building.
+
+Full detail, scripts, caveats and setup notes: [`accel-sim/`](accel-sim/).
+
 ## 6. What it all means
 
 **1. A fast kernel, honestly measured.** 2.7–2.9× faster than PyTorch's
