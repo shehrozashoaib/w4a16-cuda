@@ -175,6 +175,8 @@ memory speed limit and v4 only added overhead.
 | v3 — wider reads | 150 | 41% | 1.65× |
 | v4 — shared-memory activations | 239 | 65% | 2.63× |
 
+![Kernel progression](figures/1_kernel_progression.png)
+
 > **The lesson:** the fastest kernel is the **simplest one that reaches the
 > speed limit**. Once v2 hit the limit, extra sophistication could only add
 > cost. Reaching the bound is the goal; collecting techniques is not.
@@ -333,6 +335,8 @@ an expensive access pattern. Adding them:
 
 **Average error 1.8% across 11 of 12 kernel/size combinations.**
 
+![Model validation](figures/2_model_validation.png)
+
 ### A result we had to retract
 
 The same check was applied to **eligible warps** — how many warps can run on a
@@ -432,6 +436,8 @@ use it, then move to the next chunk.
 Because the chunk size is fixed, local memory use **no longer grows with the
 problem size**. That is what unlocked batch 64.
 
+![Batch crossover](figures/3_batch_crossover.png)
+
 ### What we found: the bottleneck keeps moving
 
 | batch | memory used | cache pipe used | compute used | **what limits it** |
@@ -456,6 +462,8 @@ Something else always takes over first.
         the limit moves through four different resources,
                  and never lands on arithmetic
 ```
+
+![Bottleneck migration](figures/4_bottleneck_migration.png)
 
 This is the project's central finding, and it is a **map**, not a single number.
 
@@ -590,6 +598,8 @@ port was written.
 | our mechanistic model | 1.5% |
 | Accel-Sim built-ins | 0.18% |
 | our policy inside Accel-Sim | **0.00%** |
+
+![Scheduler sweep](figures/5_scheduler_sweep.png)
 
 So the honest claim is not "my scheduler is faster" but the stronger one:
 *"I implemented my proposed policy in the reference simulator and confirmed it

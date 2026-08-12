@@ -46,6 +46,8 @@ for W4A16 decode:
 | Accel-Sim built-ins (`lrr` vs `gto`) | 0.18% |
 | this project's policy inside Accel-Sim | **0.00%** |
 
+![Scheduler sweep](../figures/5_scheduler_sweep.png)
+
 Side by side with this project's own model:
 
 | | policy effect on v2 |
