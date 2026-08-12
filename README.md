@@ -573,10 +573,27 @@ Same workload, only the simulated scheduler changed:
 | `lrr` (loose round-robin) | 9,479 | 420.6 |
 | `gto` (greedy-then-oldest) | 9,496 | 419.9 |
 | `rrr` | 10,019 | 397.9 |
+| **`badapt`** — this project's own policy, ported into GPGPU-Sim | **9,496** | **419.85** |
 
 **The two mainstream policies differ by 0.18%.** Our own model said 1.5%. Two
 independently written simulators agree that warp scheduling policy does not
 matter for this workload — and ours, if anything, over-estimated the effect.
+
+The proposed policy was then **implemented inside GPGPU-Sim itself** and comes
+out identical to `gto`, digit for digit — its adaptive path never fires,
+because the memory pipe is never congested at a moment when spare warps are
+also available. That is exactly what the model predicted, recorded before the
+port was written.
+
+| instrument | measured policy effect |
+|---|---|
+| our mechanistic model | 1.5% |
+| Accel-Sim built-ins | 0.18% |
+| our policy inside Accel-Sim | **0.00%** |
+
+So the honest claim is not "my scheduler is faster" but the stronger one:
+*"I implemented my proposed policy in the reference simulator and confirmed it
+does not help, for the reason my model predicted."*
 
 One finding worth stating plainly: **Accel-Sim cannot decode Ada instructions
 at all.** Feeding it traces from this machine's real hardware gives

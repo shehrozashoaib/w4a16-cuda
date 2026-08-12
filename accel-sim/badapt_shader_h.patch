@@ -1,0 +1,50 @@
+--- shader.h.orig	2026-08-12 13:27:57.977186013 +0300
++++ shader.h	2026-08-12 14:48:41.560484683 +0300
+@@ -371,6 +371,7 @@
+   CONCRETE_SCHEDULER_RRR,
+   CONCRETE_SCHEDULER_WARP_LIMITING,
+   CONCRETE_SCHEDULER_OLDEST_FIRST,
++  CONCRETE_SCHEDULER_BADAPT,
+   NUM_CONCRETE_SCHEDULERS
+ };
+ 
+@@ -509,6 +510,39 @@
+   }
+ };
+ 
++// Bottleneck-adaptive scheduler.
++//
++// Ported from the mechanistic model in this project. The idea: when the memory
++// pipeline is congested AND there is enough scheduling freedom to matter,
++// deprioritise warps whose next instruction would feed the congested pipe.
++// Otherwise fall through to plain GTO.
++//
++// Prediction on record before running it: this should show no improvement on
++// W4A16 decode, because a throughput resource is saturated and warp SELECTION
++// cannot change the rate of a full pipe.
++class badapt_scheduler : public scheduler_unit {
++ public:
++  badapt_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
++                   Scoreboard *scoreboard, simt_stack **simt,
++                   std::vector<shd_warp_t *> *warp, register_set *sp_out,
++                   register_set *dp_out, register_set *sfu_out,
++                   register_set *int_out, register_set *tensor_core_out,
++                   std::vector<register_set *> &spec_cores_out,
++                   register_set *mem_out, int id)
++      : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
++                       sfu_out, int_out, tensor_core_out, spec_cores_out,
++                       mem_out, id),
++        m_low_eligible_threshold(4) {}
++  virtual ~badapt_scheduler() {}
++  virtual void order_warps();
++  virtual void done_adding_supervised_warps() {
++    m_last_supervised_issued = m_supervised_warps.begin();
++  }
++
++ private:
++  unsigned m_low_eligible_threshold;
++};
++
+ class rrr_scheduler : public scheduler_unit {
+  public:
+   rrr_scheduler(shader_core_stats *stats, shader_core_ctx *shader,

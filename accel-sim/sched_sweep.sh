@@ -49,7 +49,7 @@ echo "=== sweeping schedulers (workload identical, hardware varied) ==="
 printf '%-20s %14s %14s %10s %12s\n' scheduler gpu_sim_cycle gpu_sim_insn gpu_ipc occupancy
 printf '%s\n' "---------------------------------------------------------------------------"
 
-for SCHED in lrr gto rrr; do
+for SCHED in lrr gto rrr badapt; do
     LOG="$OUT/sim_$SCHED.log"
     timeout 1800 "$ACCEL/gpu-simulator/bin/release/accel-sim.out" \
         -trace "$KLIST" \

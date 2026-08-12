@@ -1,0 +1,85 @@
+--- shader.cc.orig	2026-08-12 13:27:57.977186013 +0300
++++ shader.cc	2026-08-12 14:48:41.560989216 +0300
+@@ -192,7 +192,9 @@
+   // must currently occur after all inputs have been initialized.
+   std::string sched_config = m_config->gpgpu_scheduler_string;
+   const concrete_scheduler scheduler =
+-      sched_config.find("lrr") != std::string::npos ? CONCRETE_SCHEDULER_LRR
++      sched_config.find("badapt") != std::string::npos
++          ? CONCRETE_SCHEDULER_BADAPT
++      : sched_config.find("lrr") != std::string::npos ? CONCRETE_SCHEDULER_LRR
+       : sched_config.find("two_level_active") != std::string::npos
+           ? CONCRETE_SCHEDULER_TWO_LEVEL_ACTIVE
+       : sched_config.find("gto") != std::string::npos ? CONCRETE_SCHEDULER_GTO
+@@ -206,6 +208,14 @@
+ 
+   for (unsigned i = 0; i < m_config->gpgpu_num_sched_per_core; i++) {
+     switch (scheduler) {
++      case CONCRETE_SCHEDULER_BADAPT:
++        schedulers.push_back(new badapt_scheduler(
++            m_stats, this, m_scoreboard, m_simt_stack, &m_warp,
++            &m_pipeline_reg[ID_OC_SP], &m_pipeline_reg[ID_OC_DP],
++            &m_pipeline_reg[ID_OC_SFU], &m_pipeline_reg[ID_OC_INT],
++            &m_pipeline_reg[ID_OC_TENSOR_CORE], m_specilized_dispatch_reg,
++            &m_pipeline_reg[ID_OC_MEM], i));
++        break;
+       case CONCRETE_SCHEDULER_LRR:
+         schedulers.push_back(new lrr_scheduler(
+             m_stats, this, m_scoreboard, m_simt_stack, &m_warp,
+@@ -1598,6 +1608,56 @@
+             m_last_supervised_issued, m_supervised_warps.size());
+ }
+ 
++void badapt_scheduler::order_warps() {
++  m_next_cycle_prioritized_warps.clear();
++
++  // Baseline: produce exactly the GTO order. Everything below only reorders
++  // this, so in the uninteresting case badapt IS gto -- which keeps the
++  // comparison honest.
++  order_by_priority(m_next_cycle_prioritized_warps, m_supervised_warps,
++                    m_last_supervised_issued, m_supervised_warps.size(),
++                    ORDERING_GREEDY_THEN_PRIORITY_FUNC,
++                    scheduler_unit::sort_warps_by_oldest_dynamic_id);
++
++  // SIGNAL 1 -- memory pipeline back-pressure. m_mem_out is the output port
++  // into the memory pipeline; no free slot means memory instructions cannot
++  // issue. That is precisely what the profiler reports as LG Throttle.
++  if (m_mem_out == NULL) return;
++  if (m_mem_out->has_free()) return;   // not congested: nothing to steer
++
++  // SIGNAL 2 -- scheduling freedom. Only warps with a decoded instruction
++  // waiting can actually issue.
++  unsigned eligible = 0;
++  for (unsigned i = 0; i < m_next_cycle_prioritized_warps.size(); i++) {
++    shd_warp_t *w = m_next_cycle_prioritized_warps[i];
++    if (w != NULL && !w->done_exit() && !w->ibuffer_empty()) eligible++;
++  }
++  // Too few choices: steering risks starving the one warp that could run.
++  if (eligible <= m_low_eligible_threshold) return;
++
++  // ADAPTIVE PATH -- stable partition of the GTO order. Warps whose next
++  // instruction is not a memory op go ahead of those that would pile onto the
++  // blocked pipe. Partitioning the GTO order preserves GTO priority within
++  // each group, so the memory/non-memory split is the only new variable.
++  std::vector<shd_warp_t *> keep, deferred;
++  keep.reserve(m_next_cycle_prioritized_warps.size());
++  for (unsigned i = 0; i < m_next_cycle_prioritized_warps.size(); i++) {
++    shd_warp_t *w = m_next_cycle_prioritized_warps[i];
++    bool is_mem = false;
++    if (w != NULL && !w->done_exit() && !w->ibuffer_empty()) {
++      const warp_inst_t *inst = w->ibuffer_next_inst();
++      if (inst != NULL && (inst->op == LOAD_OP || inst->op == STORE_OP))
++        is_mem = true;
++    }
++    if (is_mem) deferred.push_back(w);
++    else        keep.push_back(w);
++  }
++  // Deferred, never dropped: if no compute warp can issue, memory warps still
++  // get their turn. Dropping them would deadlock a memory-bound kernel.
++  keep.insert(keep.end(), deferred.begin(), deferred.end());
++  m_next_cycle_prioritized_warps.swap(keep);
++}
++
+ void gto_scheduler::order_warps() {
+   order_by_priority(m_next_cycle_prioritized_warps, m_supervised_warps,
+                     m_last_supervised_issued, m_supervised_warps.size(),

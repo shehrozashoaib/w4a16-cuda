@@ -24,11 +24,27 @@ Same trace (v2 kernel, K=512, N=512), only the simulated scheduler varied:
 | `lrr` (loose round-robin) | 9,479 | 420.6 | 23.29% |
 | `gto` (greedy-then-oldest) | 9,496 | 419.9 | 23.17% |
 | `rrr` | 10,019 | 397.9 | 22.59% |
+| **`badapt`** (this project's policy, ported into GPGPU-Sim) | **9,496** | **419.85** | **23.17%** |
 
-Instruction count was identical across all three (3,986,944), confirming the
+Instruction count was identical across all four (3,986,944), confirming the
 workload was fixed and only the hardware changed.
 
 **`lrr` and `gto` — the two mainstream policies — differ by 0.18%.**
+
+**`badapt` is identical to `gto` digit for digit.** That is not a bug: the
+adaptive path never fired. On this workload the memory pipeline was never
+congested at a moment when there were also more than four eligible warps, so
+the policy fell through to its GTO baseline on every cycle.
+
+That was the prediction recorded before the port was written. Three
+independent instruments now agree that warp scheduling policy does not matter
+for W4A16 decode:
+
+| instrument | policy effect |
+|---|---|
+| this project's mechanistic model | 1.5% |
+| Accel-Sim built-ins (`lrr` vs `gto`) | 0.18% |
+| this project's policy inside Accel-Sim | **0.00%** |
 
 Side by side with this project's own model:
 
@@ -55,9 +71,10 @@ scheduler behaviour, not absolute occupancy.
 
 **The simulated GPU is Ampere, not Ada.** See below.
 
-**The project's own `bottleneck_adaptive` policy was NOT tested here.** Only
-GPGPU-Sim's built-in schedulers were swept. Implementing the adaptive policy in
-GPGPU-Sim's C++ is described below and remains open work.
+**The adaptive path in `badapt` never executed.** The port shows the policy
+does not *hurt*; it does not show the logic works when triggered. Testing that
+would need a workload that congests the memory pipe while spare eligible warps
+remain — a genuinely different kernel, not this one.
 
 ## The Ada limitation, measured rather than assumed
 
@@ -146,7 +163,45 @@ Two path traps that produce misleading errors:
   Trace paths resolve relative to the list, so a misplaced list yields
   `unsupported binary version: 0` — it is reading a file that is not there.
 
-## Open work: implementing a custom scheduler
+## Porting the policy into GPGPU-Sim
+
+`badapt` was added to GPGPU-Sim itself. Patches: `badapt_shader_h.patch`,
+`badapt_shader_cc.patch`. Applied by `patch_scheduler.py` + `fix_iter.py`.
+
+The policy, in `order_warps()`:
+
+1. Produce the plain GTO order (so the baseline case is byte-identical to
+   `gto`, which keeps any measured difference attributable).
+2. If `m_mem_out->has_free()` is false, the memory pipeline is back-pressured
+   — this is exactly the condition the profiler calls LG Throttle.
+3. Count warps that could actually issue (`!done_exit && !ibuffer_empty`).
+4. If congested *and* more than four warps are eligible, stably partition the
+   GTO order: warps whose next instruction is a load/store move to the back.
+   Deferred, never dropped — dropping them would deadlock a memory-bound
+   kernel.
+
+### The bug worth recording
+
+The first three builds segfaulted. The cause was in copied boilerplate, not
+the policy:
+
+```cpp
+virtual void done_adding_supervised_warps() {
+  m_last_supervised_issued = m_supervised_warps.end();    // copied from lrr
+}
+```
+
+`lrr_scheduler` can use `.end()` because its ordering never dereferences that
+iterator. Any greedy ordering (`ORDERING_GREEDY_THEN_PRIORITY_FUNC`) *does*
+dereference it, and dereferencing `end()` is an immediate segfault.
+`gto_scheduler` uses `.begin()`.
+
+It was found by an isolation test (`stub_badapt.py`): replacing the policy body
+with something byte-identical to `gto`. It still crashed, which proved the
+fault was in registration/construction rather than the policy — narrowing the
+search to the three lines of boilerplate copied from the wrong base class.
+
+## Reference: how to add your own scheduler
 
 GPGPU-Sim's schedulers live in
 `gpu-simulator/gpgpu-sim/src/gpgpu-sim/shader.h`. Every scheduler derives from
