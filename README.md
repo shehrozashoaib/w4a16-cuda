@@ -19,7 +19,7 @@ Hardware: NVIDIA RTX 4500 Ada (sm_89), 60 SMs, 24 GB.
 | [1. The problem](#1-the-problem-in-plain-terms) | Why LLM generation is slow, and where the time goes |
 | [2. The kernels](#2-part-one--the-cuda-kernels) | Five versions, what each taught, and one useful failure |
 | [3. The model](#3-part-two--a-model-of-the-gpu) | Building an instrument to ask "what if?" |
-| [3b. The model on sparse kernels](#3b-the-model-reused-on-sparse-decode-kernels) | Reusing the instrument, unmodified, on a harder problem |
+| [3b. The model on sparse kernels](#3b-the-model-carried-into-the-sparse-decode-study) | Four stages of the same instrument, scored on a harder problem |
 | [4. Batching](#4-part-three--the-batch-study) | Predicting behaviour before measuring it |
 | [5. Hardware](#5-part-four--the-datapath-in-verilog) | What dedicated silicon would look like |
 | [6. Conclusions](#6-what-it-all-means) | What the whole thing adds up to |
@@ -380,47 +380,36 @@ already full, the order you pick things in does not matter.
 
 ---
 
-## 3b. The model, reused on sparse decode kernels
+## 3b. The model, carried into the sparse-decode study
 
-*(added November 2026; everything in this section is in [`sparse_model/`](sparse_model/))*
+*(added November 2026; everything in this section is in [`sparse_model/`](sparse_model/), which has its own README)*
 
 The test of an instrument is whether it works on a problem it was not built for.
-In the follow-up study on **sparse** decode kernels (weights pruned to 50–90%
-zeros, a different GPU, an RTX 4090 with 128 processors), the same
-`warp_sched_sim.py` was imported **unmodified** and asked: as the weights go
-from dense to 2:4 structured to unstructured, where does the bottleneck move?
+The follow-up study on **sparse** decode kernels (weights pruned to 50–90% zeros,
+on an RTX 4090 with 128 processors) took `warp_sched_sim.py` along. The file
+itself was **not edited**; the model was extended on top of it, in stages, so
+that each change could be scored on its own:
 
-Each kernel was written down for the model as the instruction stream of one
-warp over one 64 × 64 tile, read off the CUDA source and the compiled SASS, with
-the memory access patterns from the array indexing — the same shelf counting as
-above. Nothing was tuned to a measured time.
+| stage | what it adds | how it was checked |
+|---|---|---|
+| Part two model, unchanged | — | names the limiter on 6 of 9 profiled kernels, 31% time error |
+| Level 2 | loads that do not block the warp (`cp.async`), shared-memory cost | 7 of 9, 18% |
+| Level 3 | execution pipes, bank conflicts derived from the indexing, measured shared latency | 8 of 9, 26% |
+| **Measured constants + decode budget (current)** | four constants the levels above had assumed were measured with microbenchmarks: shuffles issue at **half** the assumed rate, popcount costs **four times** the assumed cycles, the sparse tensor-core instruction costs the same slot as the dense one for twice the work, and memory latency rises 2.2× under full load. A static per-tile budget built on them says how many instructions of each kind a kernel may spend per byte and still be memory-bound | chose the two kernels of the sparse study before they existed; both measured as predicted at small batch |
 
-The predictions were written down **before** any hardware counter was read, and
-then compared with Nsight Compute on nine kernel/sparsity points:
+What makes the current stage better is not the cycle loop but the numbers in
+it. The clearest proof is a miss: Level 3 predicts the tensor-core kernel K2
+within 1–10% at every batch size, and the CUDA-core kernel K1 within 21–23% at
+batch 8, but **under-predicts K1 at batch 32 by 87–197%**, because it charges
+shuffles no throughput. The measured half-rate shuffle, fed into the budget,
+predicts exactly that cliff at batch 16. Folding that constant back into the
+cycle loop is the next change, and the K1 miss is the test it has to pass.
 
-| level of the model | what it adds | limiter named correctly | time error |
-|---|---|---|---|
-| 1 | the model exactly as in Part two | 6 of 9 | 31% |
-| 2 | loads that do not block the warp (`cp.async`), shared-memory cost | 7 of 9 | 18% |
-| 3 | execution pipes, derived bank conflicts, measured shared latency | 8 of 9 | 26% |
-
-Three things it got right before the counters were read:
-
-- **The vendor 2:4 library is not slow because of its metadata.** It launches
-  32 blocks on 128 processors; 96 of them sit idle. The model's what-if
-  "one block on every processor" predicted 99% of memory bandwidth, and the
-  kernel built on that prediction is 1.3× faster than the library on the same
-  format.
-- **Flash-LLM's format stays memory-bound up to 70% zeros and then moves to
-  the cache pipe**, because its per-tile zero-filling does not shrink with
-  sparsity. Measured: 91% of peak at 70%, 56% at 90%.
-- **The bitmap format is issue-bound from 70%**, because its expand step costs
-  a fixed number of lookups per tile. Measured: 59% of peak at 70%, 29% at 90%.
-
-Level 3 is an honest trade: it names the limiter better and predicts the time
-worse, because the pipe rules make one kernel look more issue-bound than it is.
-That is recorded in `sparse_model/results/model_vs_ncu.md` rather than tuned
-away, in the same spirit as the retraction above.
+Three things the model got right before any counter was read: the vendor 2:4
+library is slow because it launches 32 blocks on 128 processors, not because of
+its metadata (the "one block per processor" what-if became kernel K0, 1.3×
+faster on the same format); Flash-LLM's format stays memory-bound to 70% zeros
+and then moves to the cache pipe; the bitmap format is issue-bound from 70%.
 
 ---
 
@@ -706,7 +695,7 @@ the backwards warp counts, and the retracted speedup.
 | `layout_lab.py` | printable toy of the 4-bit data layout |
 | `demo.py` | runs on real GPT-2 weights |
 | `rtl/` | the Verilog datapath, testbench and synthesis |
-| `sparse_model/` | the model reused on sparse decode kernels (Nov 2026): predictions before profiling, model vs. Nsight, raw counters |
+| `sparse_model/` | the model carried into the sparse-decode study (Nov 2026): Levels 2–3, measured machine constants, the decode budget, predictions before profiling, model vs. Nsight |
 | `results/` | every measurement, saved |
 
 ### Running it
