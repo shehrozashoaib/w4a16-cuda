@@ -1,0 +1,37 @@
+==PROF== Connected to process 3843665 (/home/shehroz/anaconda3/envs/py312/bin/python3.12)
+/home/shehroz/anaconda3/envs/py312/lib/python3.12/site-packages/torch/sparse/semi_structured.py:568: UserWarning: The PyTorch API of SparseSemiStructuredTensor is in prototype stage and will change in the near future. Please open a Github issue for features requests and see our documentation on the torch.sparse module for further information about the project.
+  return cls(
+/home/shehroz/anaconda3/envs/py312/lib/python3.12/site-packages/torch/sparse/semi_structured.py:419: UserWarning: The PyTorch API of SparseSemiStructuredTensor is in prototype stage and will change in the near future. Please open a Github issue for features requests and see our documentation on the torch.sparse module for further information about the project.
+  return cls(
+/home/shehroz/sparse_llm/profile/profile_24.py:52: UserWarning: torch._cslt_sparse_mm_search is deprecated and will be removed in a future PyTorch release. Please use torch._C._cusparselt.mm_search instead. (Triggered internally at /pytorch/aten/src/ATen/native/sparse/cuda/cuSPARSELtOps.cpp:557.)
+  r = torch._cslt_sparse_mm_search(Ws_lt.packed, xt)
+==PROF== Profiling "Kernel2" - 0: 0%....50%....100% - 38 passes
+==PROF== Profiling "splitKreduce_kernel" - 1: 0%....50%....100% - 38 passes
+==PROF== Profiling "Kernel2" - 2: 0%....50%....100% - 38 passes
+==PROF== Profiling "sm86_xmma_sparse_gemm_f16f16_..." - 3: 0%....50%....100% - 38 passes
+==PROF== Profiling "sm86_xmma_sparse_gemm_f16f16_..." - 4: 0%....50%....100% - 38 passes
+==PROF== Profiling "Kernel" - 5: 0%....50%....100% - 38 passes
+==PROF== Profiling "Kernel2" - 6: 0%....50%....100% - 38 passes
+==PROF== Profiling "splitKreduce_kernel" - 7: 0%....50%....100% - 38 passes
+==PROF== Profiling "Kernel2" - 8: 0%....50%....100% - 38 passes
+==PROF== Profiling "sm86_xmma_sparse_gemm_f16f16_..." - 9: 0%....50%....100% - 38 passes
+==PROF== Profiling "sm86_xmma_sparse_gemm_f16f16_..." - 10: 0%....50%....100% - 38 passes
+==PROF== Profiling "Kernel" - 11: 0%....50%....100% - 38 passes
+==PROF== Profiling "Kernel2" - 12: 0%....50%....100% - 38 passes
+==PROF== Profiling "splitKreduce_kernel" - 13: 0%....50%....100% - 38 passes
+==PROF== Profiling "Kernel2" - 14: 0%....50%....100% - 38 passes
+==PROF== Profiling "splitKreduce_kernel" - 15: 0%....50%....100% - 38 passes
+==PROF== Profiling "sm86_xmma_sparse_gemm_f16f16_..." - 16: 0%....50%....100% - 38 passes
+==PROF== Profiling "sm86_xmma_sparse_gemm_f16f16_..." - 17: 0%....50%....100% - 38 passes
+==PROF== Profiling "Kernel" - 18: 0%....50%....100% - 38 passes
+W 4096x11008 fp16: dense 90.2 MB (16 bits/w), cuSPARSELt packed 50.7 MB (9.00 bits/w), CUTLASS packed+meta 50.7 MB (9.00 bits/w)
+
+  N backend                      us  vs cuBLAS   GB/s (format bytes / time)
+N=8: cuSPARSELt search picked alg 2
+N=8: profiled one launch of each of ['cublas', 'cublas_linear', 'cusparselt', 'cusparselt_best', 'cutlass']
+N=16: cuSPARSELt search picked alg 1
+N=16: profiled one launch of each of ['cublas', 'cublas_linear', 'cusparselt', 'cusparselt_best', 'cutlass']
+N=32: cuSPARSELt search picked alg 2
+N=32: profiled one launch of each of ['cublas', 'cublas_linear', 'cusparselt', 'cusparselt_best', 'cutlass']
+==PROF== Disconnected from process 3843665
+==PROF== Report: /home/shehroz/sparse_llm/profile/results/ncu/torch_24.ncu-rep

@@ -1,0 +1,19 @@
+s=50% blocks/SM= 1 grid= 128: cuBLAS 97us  ours: 97us  Tiled-CSL 96us  Tiled-CSL 96us  bitmap 90us
+s=50% blocks/SM= 2 grid= 256: cuBLAS 97us  ours: 99us  Tiled-CSL 96us  Tiled-CSL 96us  bitmap 59us
+s=50% blocks/SM= 3 grid= 384: cuBLAS 97us  ours: 99us  Tiled-CSL 96us  Tiled-CSL 96us  bitmap 70us
+s=50% blocks/SM= 4 grid= 512: cuBLAS 97us  ours: 99us  Tiled-CSL 97us  Tiled-CSL 97us  bitmap 59us
+s=50% blocks/SM= 5 grid= 640: cuBLAS 97us  ours: 99us  Tiled-CSL 97us  Tiled-CSL 97us  bitmap 67us
+s=50% blocks/SM= 6 grid= 768: cuBLAS 97us  ours: 99us  Tiled-CSL 103us  Tiled-CSL 103us  bitmap 60us
+s=50% blocks/SM= 8 grid=1024: cuBLAS 97us  ours: 98us  Tiled-CSL 98us  Tiled-CSL 98us  bitmap 60us
+s=50% blocks/SM=12 grid=1408: cuBLAS 97us  ours: 98us  Tiled-CSL 99us  Tiled-CSL 99us  bitmap 62us
+s=50% blocks/SM=16 grid=1856: cuBLAS 97us  ours: 99us  Tiled-CSL 97us  Tiled-CSL 96us  bitmap 60us
+s=90% blocks/SM= 1 grid= 128: cuBLAS 97us  ours: 97us  Tiled-CSL 45us  Tiled-CSL 45us  bitmap 79us
+s=90% blocks/SM= 2 grid= 256: cuBLAS 97us  ours: 99us  Tiled-CSL 30us  Tiled-CSL 30us  bitmap 43us
+s=90% blocks/SM= 3 grid= 384: cuBLAS 97us  ours: 99us  Tiled-CSL 28us  Tiled-CSL 28us  bitmap 56us
+s=90% blocks/SM= 4 grid= 512: cuBLAS 97us  ours: 99us  Tiled-CSL 27us  Tiled-CSL 28us  bitmap 44us
+s=90% blocks/SM= 5 grid= 640: cuBLAS 98us  ours: 99us  Tiled-CSL 27us  Tiled-CSL 27us  bitmap 52us
+s=90% blocks/SM= 6 grid= 768: cuBLAS 97us  ours: 99us  Tiled-CSL 28us  Tiled-CSL 28us  bitmap 45us
+s=90% blocks/SM= 8 grid=1024: cuBLAS 97us  ours: 98us  Tiled-CSL 26us  Tiled-CSL 27us  bitmap 44us
+s=90% blocks/SM=12 grid=1408: cuBLAS 97us  ours: 98us  Tiled-CSL 26us  Tiled-CSL 27us  bitmap 47us
+s=90% blocks/SM=16 grid=1856: cuBLAS 97us  ours: 99us  Tiled-CSL 26us  Tiled-CSL 26us  bitmap 46us
+wrote /home/shehroz/sparse_llm/profile/results/occupancy_sweep.csv and /home/shehroz/sparse_llm/profile/results/occupancy_sweep.png

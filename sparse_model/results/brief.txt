@@ -1,0 +1,19 @@
+Sparse decode kernels: where the bottleneck moves, and how well the SM model predicted it
+(RTX 4090, one 4096 x 11008 layer, batch 1; Nsight Compute, 2026-11-16)
+
+Going from dense to sparse moves the bottleneck off memory onto the chip itself: the dense kernel and
+the moderately sparse kernels are limited by memory bandwidth (they reach about 9/10 of the peak bandwidth,
+the rate at which DRAM can deliver bytes), but at 90% sparsity Flash-LLM is limited by instructions (it runs about 7 times as many
+as the dense kernel, and that number never shrinks as sparsity grows), the bitmap kernel is limited by
+running only half as many warps as the others, and 2:4 cuSPARSELt leaves 3 out of 4 SMs idle and then
+runs its tensor math at half rate, so it never comes close to the memory bandwidth limit.
+
+The original model, run unchanged, named the right limiter in 6 of 9 cases and was off by about a third
+on time: right every time memory bandwidth was the limit, wrong exactly where the limit was something it had no
+rule for (shared memory, instruction pipes, non-blocking loads). Adding the two rules these kernels need
+(loads that don't block, and a cost for shared memory) brought it to 7 of 9 with times within about a
+fifth; the extra "pipe" rules get the limiter right in 8 of 9 but make the times worse again, so they
+are still too crude.
+
+Details: results/model_vs_ncu.md (model vs ncu, all levels), results/bottleneck_table.md (all 127
+profiled kernels), results/occupancy_sweep.png, predictions.md (written before measuring).
